@@ -1,10 +1,14 @@
 import 'models/activity.dart';
 
-/// Languages children can switch between, by code (same codes as the main
-/// app: "en", "es"). Words and facts live in `content/words.json`; the text on
-/// screens lives here.
+/// The app teaches English, so every screen and every question is in
+/// English. Spanish is only a helper: a child who is stuck taps "Español" to
+/// see and hear the Spanish for a few seconds. Words and facts live in
+/// `content/words.json`; the text on screens lives here.
 const languages = ['en', 'es'];
 const defaultLanguage = 'en';
+
+/// The language of the "Español" help button.
+const helpLanguage = 'es';
 
 /// Text-to-speech voice per language. Latin American Spanish.
 const ttsLocale = {'en': 'en-US', 'es': 'es-MX'};
@@ -14,7 +18,7 @@ const ttsLocale = {'en': 'en-US', 'es': 'es-MX'};
 abstract class Texts {
   const Texts();
 
-  /// The language's own name, for the switch: "English", "Español".
+  /// The language's own name: "English", "Español".
   String get name;
   String get learnToday;
   String hi(String name);
@@ -39,6 +43,10 @@ abstract class Texts {
 }
 
 Texts textsFor(String lang) => lang == 'es' ? const _Es() : const _En();
+
+/// Screen text in English (what children see) and in the help language.
+const Texts enTexts = _En();
+const Texts helpTexts = _Es();
 
 class _En extends Texts {
   const _En();

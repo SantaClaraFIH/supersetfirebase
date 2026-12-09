@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../data/session.dart';
 import '../data/speaker.dart';
+import '../l10n.dart';
 import '../logic/explain.dart';
 import '../logic/scoring.dart';
 import '../models/activity.dart';
 import '../models/word.dart';
 import '../theme.dart';
 import '../widgets/score.dart';
+import '../widgets/spanish_help.dart';
 import '../widgets/why_note.dart';
 import '../widgets/word_picture.dart';
 import 'round_done_screen.dart';
@@ -33,8 +35,8 @@ class FlashcardScreen extends StatefulWidget {
   State<FlashcardScreen> createState() => _FlashcardScreenState();
 }
 
-class _FlashcardScreenState extends State<FlashcardScreen> {
-  String get _lang => widget.session.language;
+class _FlashcardScreenState extends State<FlashcardScreen> with SpanishHelp {
+  static const _lang = defaultLanguage;
 
   /// Each word in the category once, weakest first.
   late final List<Word> _deck = widget.session.cardRound(widget.category);
@@ -59,10 +61,17 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
 
   void _show() {
     _word = _deck[_done];
+    hideSpanish();
     _timer
       ..reset()
       ..start();
     widget.speaker.sayWithFact(_word, _lang);
+  }
+
+  /// "Español": show and say the word and its fact in Spanish.
+  void _spanish() {
+    peekSpanish();
+    widget.speaker.sayWithFact(_word, helpLanguage);
   }
 
   Future<void> _next() async {
@@ -90,7 +99,6 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
         context,
         MaterialPageRoute(
           builder: (_) => RoundDoneScreen(
-            texts: widget.session.texts,
             stars: 3,
             outcome: outcome,
             playAgain: () => FlashcardScreen(
@@ -119,7 +127,10 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
           color: color,
           backgroundColor: color.withValues(alpha: 0.2),
         ),
-        actions: [ScorePill(_done * pointsPerCard)],
+        actions: [
+          SpanishButton(active: showSpanish, onTap: _spanish),
+          ScorePill(_done * pointsPerCard),
+        ],
       ),
       body: Center(
         child: Column(
@@ -139,14 +150,16 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                WithSpanish(
                   _word.label(_lang),
+                  spanish: showSpanish ? _word.label(helpLanguage) : null,
                   style: wordStyle(size: 72, color: color),
+                  scale: 0.5,
                 ),
                 const SizedBox(width: 8),
                 IconButton(
                   icon: Icon(Icons.volume_up_rounded, size: 52, color: color),
-                  tooltip: widget.session.texts.sayIt,
+                  tooltip: enTexts.sayIt,
                   onPressed: () => widget.speaker.sayWithFact(_word, _lang),
                 ),
               ],
@@ -155,6 +168,7 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
               const SizedBox(height: 12),
               _FactBubble(
                 fact,
+                spanish: showSpanish ? _word.fact[helpLanguage] : null,
                 color: color,
                 onTap: () => widget.speaker.sayWithFact(_word, _lang),
               ),
@@ -163,7 +177,7 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton.large(
-        tooltip: widget.session.texts.next,
+        tooltip: enTexts.next,
         backgroundColor: color,
         foregroundColor: Colors.white,
         onPressed: _next,
@@ -176,10 +190,18 @@ class _FlashcardScreenState extends State<FlashcardScreen> {
 /// "Did you know?" bubble with the word's fact.
 class _FactBubble extends StatelessWidget {
   final String fact;
+
+  /// The fact in Spanish while help is showing, else null.
+  final String? spanish;
   final Color color;
   final VoidCallback onTap;
 
-  const _FactBubble(this.fact, {required this.color, required this.onTap});
+  const _FactBubble(
+    this.fact, {
+    this.spanish,
+    required this.color,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) => ConstrainedBox(
@@ -203,12 +225,26 @@ class _FactBubble extends StatelessWidget {
               Icon(Icons.lightbulb_rounded, color: color, size: 36),
               const SizedBox(width: 12),
               Flexible(
-                child: Text(
-                  fact,
-                  key: const Key('fact'),
-                  style: wordStyle(
-                    size: 28,
-                  ).copyWith(fontWeight: FontWeight.w500),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      fact,
+                      key: const Key('fact'),
+                      style: wordStyle(
+                        size: 28,
+                      ).copyWith(fontWeight: FontWeight.w500),
+                    ),
+                    if (spanish != null)
+                      Text(
+                        spanish!,
+                        style: wordStyle(size: 22, color: color).copyWith(
+                          fontWeight: FontWeight.w500,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],

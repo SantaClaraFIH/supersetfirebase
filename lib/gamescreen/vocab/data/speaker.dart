@@ -37,11 +37,19 @@ class Speaker {
     );
   }
 
-    Future<void> _speak(String text, String lang) async {
+  /// Counts requests, so only the newest one is spoken.
+  int _request = 0;
+
+  Future<void> _speak(String text, String lang) async {
     final tts = _tts;
     if (tts == null) return;
+    final mine = ++_request;
     try {
       await tts.stop();
+      // Browsers drop speech that starts right after a stop (e.g. a tap on
+      // "Español" while the English is still being read), so wait a moment.
+      await Future.delayed(const Duration(milliseconds: 150));
+      if (mine != _request) return; // a newer tap took over
       if (_voiceLang != lang) {
         await tts.setLanguage(ttsLocale[lang] ?? ttsLocale[defaultLanguage]!);
         _voiceLang = lang;
@@ -51,19 +59,4 @@ class Speaker {
       debugPrint('TTS failed: $e');
     }
   }
-  
-  /*
-  Future<void> _speak(String text, String lang) async {
-    try {
-      await _tts?.stop();
-      if (_tts != null && _voiceLang != lang) {
-        await _tts.setLanguage(ttsLocale[lang] ?? ttsLocale[defaultLanguage]!);
-        _voiceLang = lang;
-      }
-      await _tts?.speak(text);
-    } catch (e) {
-      debugPrint('TTS failed: $e');
-    }
-  }
-  */
 }

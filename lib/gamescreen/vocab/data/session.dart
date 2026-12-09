@@ -60,8 +60,6 @@ class Session extends ChangeNotifier {
   /// Called when this player beats their best in a game. For a host app.
   final void Function(NewBest best)? onNewBest;
 
-  String _language;
-
   Session._(
     this.words,
     this.log,
@@ -72,9 +70,8 @@ class Session extends ChangeNotifier {
     this._totalPoints,
     this._best,
     this.onNewBest,
-    this._language,
   ) : _stats = {} {
-    _stats = buildStats(_inLanguage);
+    _stats = buildStats(_english);
   }
 
   static Future<Session> start({
@@ -84,13 +81,8 @@ class Session extends ChangeNotifier {
     String learnerId = defaultPlayer,
     Random? random,
     void Function(NewBest best)? onNewBest,
-
-    /// Starts in this language (e.g. chosen by a host app), else English.
-    /// The app always opens in English; children switch on the home screen.
-    String? language,
   }) async {
     final history = await log.all(learnerId: learnerId);
-    final lang = languages.contains(language) ? language! : defaultLanguage;
     return Session._(
       words,
       log,
@@ -104,7 +96,6 @@ class Session extends ChangeNotifier {
           a: await rounds?.bestPoints(learnerId, a.key) ?? 0,
       },
       onNewBest,
-      lang,
     );
   }
 
@@ -117,29 +108,17 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Language the child is learning in right now ("en" or "es").
-  String get language => _language;
+  /// What a child sees for [category], including "Mix everything": in
+  /// English, or in [lang] for the Spanish help.
+  String groupName(String category, [String lang = defaultLanguage]) =>
+      category == mixCategory
+      ? textsFor(lang).mixEverything
+      : words.categoryName(category, lang);
 
-  /// Text on screens, in [language].
-  Texts get texts => textsFor(_language);
-
-  /// Switches language. Word progress is kept per language, so the adaptive
-  /// order starts from what the child knows in that language.
-  void setLanguage(String lang) {
-    if (lang == _language || !languages.contains(lang)) return;
-    _language = lang;
-    _stats = buildStats(_inLanguage);
-    notifyListeners();
-  }
-
-  /// What a child sees for [category], including "Mix everything".
-  String groupName(String category) => category == mixCategory
-      ? texts.mixEverything
-      : words.categoryName(category, _language);
-
-  /// Answers given in the current language, oldest first.
-  List<Answer> get _inLanguage =>
-      _history.where((a) => a.language == _language).toList();
+  /// English answers, oldest first. (Rows from when the whole app could be
+  /// switched to Spanish don't count towards knowing the English word.)
+  List<Answer> get _english =>
+      _history.where((a) => a.language == defaultLanguage).toList();
 
   Map<String, WordStats> get stats => _stats;
 
@@ -166,7 +145,7 @@ class Session extends ChangeNotifier {
   }) => pickWord(
     pool: words.pool(category),
     stats: _stats,
-    recent: _inLanguage,
+    recent: _english,
     now: now ?? DateTime.now(),
     exclude: askedThisRound,
     random: _rng,
@@ -202,12 +181,14 @@ class Session extends ChangeNotifier {
     ),
   ]..shuffle(_rng);
 
-  /// Logs one answer. A null [chosen] means nothing was picked in time.
+  /// Logs one answer. A null [chosen] means nothing was picked in time;
+  /// [helped] means the child looked at the Spanish first.
   Future<void> record({
     required Activity activity,
     required Word word,
     required Word? chosen,
     required Duration latency,
+    bool helped = false,
     DateTime? at,
   }) async {
     final answer = Answer(
@@ -218,10 +199,10 @@ class Session extends ChangeNotifier {
       correct: chosen?.id == word.id,
       latencyMs: latency.inMilliseconds,
       timestamp: at ?? DateTime.now(),
-      language: _language,
+      helped: helped,
     );
     _history.add(answer);
-    _stats = buildStats(_inLanguage);
+    _stats = buildStats(_english);
     await log.add(answer);
   }
 

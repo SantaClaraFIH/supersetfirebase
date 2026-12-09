@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -5,11 +6,13 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../data/session.dart';
 import '../data/speaker.dart';
+import '../l10n.dart';
 import '../logic/scoring.dart';
 import '../models/activity.dart';
 import '../models/word.dart';
 import '../theme.dart';
 import '../widgets/score.dart';
+import '../widgets/spanish_help.dart';
 import '../widgets/word_picture.dart';
 import 'round_done_screen.dart';
 
@@ -35,8 +38,8 @@ class BubblePopScreen extends StatefulWidget {
 }
 
 class _BubblePopScreenState extends State<BubblePopScreen>
-    with TickerProviderStateMixin {
-  String get _lang => widget.session.language;
+    with TickerProviderStateMixin, SpanishHelp {
+  static const _lang = defaultLanguage;
 
   /// Counts down the whole round.
   late final AnimationController _clock =
@@ -77,6 +80,49 @@ class _BubblePopScreenState extends State<BubblePopScreen>
   int _points = 0, _streak = 0, _bestStreak = 0, _correct = 0, _questions = 0;
   AnswerPoints? _gain;
 
+  /// Whether the child looked at the Spanish for this question.
+  bool _helped = false;
+
+  /// "Español": show and say the word in Spanish. The answer then counts as
+  /// helped, so the word comes back for more practice.
+  ///
+  /// The bubbles and the round clock wait for [bubbleHelpPause], so there is
+  /// time to hear it before the bubble floats away.
+  void _spanish() {
+    if (_over) return;
+    peekSpanish();
+    widget.speaker.say(_word, helpLanguage);
+    if (_locked) {
+      // Asked after a miss: keep "it was this one" up, with the clock
+      // stopped, so the Spanish can be read and heard.
+      if (_reveal) {
+        _clock.stop();
+        _stay?.cancel();
+        _stay = Timer(bubbleHelpStay, () {});
+      }
+      return;
+    }
+    _helped = true;
+    _rise.stop();
+    _clock.stop();
+    _pause?.cancel();
+    _pause = Timer(bubbleHelpPause, _resume);
+  }
+
+  Timer? _pause;
+
+  /// Running while a missed question stays up for the Spanish help.
+  Timer? _stay;
+
+  /// Ends a help pause (if any): clock and bubbles move again.
+  void _resume() {
+    _pause?.cancel();
+    _pause = null;
+    if (_over || !mounted) return;
+    if (!_clock.isAnimating) _clock.forward();
+    if (!_locked && !_rise.isAnimating) _rise.forward();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -86,6 +132,8 @@ class _BubblePopScreenState extends State<BubblePopScreen>
 
   @override
   void dispose() {
+    _pause?.cancel();
+    _stay?.cancel();
     _clock.dispose();
     _rise.dispose();
     super.dispose();
@@ -110,6 +158,8 @@ class _BubblePopScreenState extends State<BubblePopScreen>
       _wrong = null;
       _reveal = false;
       _gain = null;
+      _helped = false;
+      hideSpanish();
     });
     _rise
       ..duration = _riseTime
@@ -124,6 +174,7 @@ class _BubblePopScreenState extends State<BubblePopScreen>
     // Time since the bubbles appeared, from the rise animation itself.
     final latency = _riseTime * _rise.value;
     _rise.stop();
+    _resume(); // popped during a help pause: the clock runs again
     final right = chosen?.id == _word.id;
     _questions++;
     _streak = right ? _streak + 1 : 0;
@@ -133,6 +184,7 @@ class _BubblePopScreenState extends State<BubblePopScreen>
       streak: _streak,
       latency: latency,
       hard: _hard,
+      helped: _helped,
     );
     setState(() {
       _points += gain.total;
@@ -147,19 +199,29 @@ class _BubblePopScreenState extends State<BubblePopScreen>
         _reveal = true;
       }
     });
+    // After a miss, say the English word again with "it was this one".
+    if (!right) widget.speaker.say(_word, _lang);
     await widget.session.record(
       activity: Activity.bubblePop,
       word: _word,
       chosen: chosen,
       latency: latency,
+      helped: _helped,
     );
-    await Future.delayed(Duration(milliseconds: right ? 600 : 1600));
+    await Future.delayed(
+      right ? const Duration(milliseconds: 600) : bubbleMissTime,
+    );
+    while (mounted && (_stay?.isActive ?? false)) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+    _resume(); // the clock, if it waited for the Spanish
     _next();
   }
 
   Future<void> _finish() async {
     if (_over || !mounted) return;
     _over = true;
+    _pause?.cancel();
     _rise.stop();
     _clock.stop();
     _points += pointsRoundDone;
@@ -176,7 +238,6 @@ class _BubblePopScreenState extends State<BubblePopScreen>
       context,
       MaterialPageRoute(
         builder: (_) => RoundDoneScreen(
-          texts: widget.session.texts,
           stars: bubbleStars(_correct),
           outcome: outcome,
           bestStreak: _bestStreak,
@@ -213,7 +274,10 @@ class _BubblePopScreenState extends State<BubblePopScreen>
             ],
           ),
         ),
-        actions: [ScorePill(_points)],
+        actions: [
+          SpanishButton(active: showSpanish, onTap: _spanish),
+          ScorePill(_points),
+        ],
       ),
       body: Column(
         children: [
@@ -222,14 +286,15 @@ class _BubblePopScreenState extends State<BubblePopScreen>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
+                WithSpanish(
                   _word.label(_lang),
+                  spanish: showSpanish ? _word.label(helpLanguage) : null,
                   style: wordStyle(size: 60, color: color),
                 ),
                 const SizedBox(width: 8),
                 IconButton(
                   icon: Icon(Icons.volume_up_rounded, size: 44, color: color),
-                  tooltip: widget.session.texts.sayIt,
+                  tooltip: enTexts.sayIt,
                   onPressed: () => widget.speaker.say(_word, _lang),
                 ),
                 if (_gain != null) ...[
@@ -250,7 +315,12 @@ class _BubblePopScreenState extends State<BubblePopScreen>
                     ),
                     if (_reveal)
                       Center(
-                        child: _ItWas(_word, lang: _lang, color: color),
+                        child: _ItWas(
+                          _word,
+                          lang: _lang,
+                          spanish: showSpanish,
+                          color: color,
+                        ),
                       ),
                   ],
                 ),
@@ -349,9 +419,17 @@ class _Bubble extends StatelessWidget {
 class _ItWas extends StatelessWidget {
   final Word word;
   final String lang;
+
+  /// Whether to show the Spanish under the word.
+  final bool spanish;
   final Color color;
 
-  const _ItWas(this.word, {required this.lang, required this.color});
+  const _ItWas(
+    this.word, {
+    required this.lang,
+    required this.spanish,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) => Container(
@@ -367,7 +445,11 @@ class _ItWas extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         WordPicture(word, size: 150),
-        Text(word.label(lang), style: wordStyle(size: 40, color: color)),
+        WithSpanish(
+          word.label(lang),
+          spanish: spanish ? word.label(helpLanguage) : null,
+          style: wordStyle(size: 40, color: color),
+        ),
       ],
     ),
   );
