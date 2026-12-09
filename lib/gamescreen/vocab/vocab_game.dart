@@ -22,7 +22,6 @@ export 'models/new_best.dart';
 ///   playerId: pin,                       // from the host's login
 ///   onNewBest: (best) => saveScore(best), // optional
 ///   onExit: () => Navigator.pop(context), // optional
-///   language: 'es',                       // optional
 /// )
 /// ```
 ///
@@ -40,10 +39,6 @@ class VocabGame extends StatelessWidget {
   /// Shows a back button on the home screen that calls this.
   final VoidCallback? onExit;
 
-  /// Start in this language ("en" or "es"), e.g. the host app's current
-  /// language. When null: English. Children can switch on the home screen.
-  final String? language;
-
   /// For tests: a silent speaker and an in-memory database.
   final Speaker? speaker;
   final DatabaseFactory? databaseFactory;
@@ -55,7 +50,6 @@ class VocabGame extends StatelessWidget {
     this.playerName,
     this.onNewBest,
     this.onExit,
-    this.language,
     this.speaker,
     this.databaseFactory,
     this.databasePath,
@@ -97,7 +91,6 @@ class _LoaderState extends State<_Loader> {
       rounds: RoundLog(db),
       learnerId: g.playerId,
       onNewBest: g.onNewBest,
-      language: g.language,
     );
   }
 

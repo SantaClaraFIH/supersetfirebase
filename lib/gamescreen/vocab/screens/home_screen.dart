@@ -8,6 +8,7 @@ import '../models/activity.dart';
 import '../models/learner.dart';
 import '../theme.dart';
 import '../widgets/score.dart';
+import '../widgets/spanish_help.dart';
 import '../widgets/word_picture.dart';
 import 'game_picker_screen.dart';
 import 'kid_picker_screen.dart';
@@ -41,7 +42,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with SpanishHelp {
   Session get session => widget.session;
   Learner? get learner => widget.learner;
 
@@ -58,14 +59,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Redraws everything when the language or the points change.
+  /// Redraws everything when the points change.
   @override
   Widget build(BuildContext context) =>
       ListenableBuilder(listenable: session, builder: (context, _) => _page());
 
   Widget _page() {
     final words = session.words;
-    final t = session.texts;
+    const t = enTexts;
+    final es = showSpanish ? helpTexts : null;
     return Scaffold(
       bottomNavigationBar: Padding(
         padding: const EdgeInsets.all(8),
@@ -84,11 +86,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 onPressed: widget.onExit,
               ),
         title: learner == null
-            ? Text(
+            ? _title(
                 widget.playerName == null
                     ? t.learnToday
                     : t.hi(widget.playerName!),
-                overflow: TextOverflow.ellipsis,
+                es == null
+                    ? null
+                    : widget.playerName == null
+                    ? es.learnToday
+                    : es.hi(widget.playerName!),
               )
             : Row(
                 mainAxisSize: MainAxisSize.min,
@@ -96,16 +102,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   Avatar(words, learner!.avatar, size: 48),
                   const SizedBox(width: 12),
                   Flexible(
-                    child: Text(
-                      t.hi(learner!.name),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    child: _title(t.hi(learner!.name), es?.hi(learner!.name)),
                   ),
                 ],
               ),
         actions: [
-          _LanguageSwitch(session),
-          const SizedBox(width: 8),
+          SpanishButton(active: showSpanish, onTap: peekSpanish),
           IconButton(
             icon: const Icon(Icons.lock_outline),
             tooltip: 'Teacher',
@@ -135,9 +137,15 @@ class _HomeScreenState extends State<HomeScreen> {
                             size: 36,
                           ),
                           const SizedBox(width: 6),
-                          Text(
+                          WithSpanish(
                             t.best(t.game(game), session.bestPoints(game)),
+                            spanish: es?.best(
+                              es.game(game),
+                              session.bestPoints(game),
+                            ),
                             style: wordStyle(size: 22),
+                            scale: 0.75,
+                            align: CrossAxisAlignment.start,
                           ),
                         ],
                       ),
@@ -173,10 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Text(
-                        session.groupName(mixCategory),
-                        style: wordStyle(size: 30, color: Colors.white),
-                      ),
+                      _tileName(mixCategory),
                     ],
                   ),
                 ),
@@ -199,10 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        Text(
-                          session.groupName(category),
-                          style: wordStyle(size: 30, color: Colors.white),
-                        ),
+                        _tileName(category),
                       ],
                     ),
                   ),
@@ -213,35 +215,19 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-}
 
-/// "English | Español", like the switch in the main app's games.
-class _LanguageSwitch extends StatelessWidget {
-  final Session session;
+  /// App bar title, with the Spanish under it while help is showing.
+  Widget _title(String english, String? spanish) => WithSpanish(
+    english,
+    spanish: spanish,
+    style: wordStyle(size: spanish == null ? 32 : 26),
+  );
 
-  const _LanguageSwitch(this.session);
-
-  @override
-  Widget build(BuildContext context) => ToggleButtons(
-    isSelected: [for (final l in languages) l == session.language],
-    onPressed: (i) => session.setLanguage(languages[i]),
-    borderRadius: BorderRadius.circular(24),
-    borderWidth: 2,
-    fillColor: categoryColor(mixCategory),
-    constraints: const BoxConstraints(minHeight: 44, minWidth: 96),
-    children: [
-      for (final l in languages)
-        Padding(
-          key: ValueKey('lang-$l'),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text(
-            textsFor(l).name,
-            style: wordStyle(
-              size: 18,
-              color: l == session.language ? Colors.white : ink,
-            ),
-          ),
-        ),
-    ],
+  Widget _tileName(String category) => WithSpanish(
+    session.groupName(category),
+    spanish: showSpanish ? session.groupName(category, helpLanguage) : null,
+    style: wordStyle(size: 30, color: Colors.white),
+    scale: 0.75,
+    spanishColor: Colors.white,
   );
 }

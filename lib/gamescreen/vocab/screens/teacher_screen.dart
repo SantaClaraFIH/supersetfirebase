@@ -145,12 +145,13 @@ class TeacherScreen extends StatelessWidget {
               .key;
     return ListTile(
       leading: WordPicture(w, size: 32),
-      title: Text(w.label(session.language)),
+      title: Text(w.label('en')),
       subtitle: Text(
         graded == 0
             ? 'Not practised yet'
             : 'Missed ${s!.missed} of $graded'
-                  '${confusion == null ? '' : ' · mixes up with ${session.words.byId(confusion).label(session.language)}'}',
+                  '${s.helped == 0 ? '' : ' · Spanish help ${s.helped}×'}'
+                  '${confusion == null ? '' : ' · mixes up with ${session.words.byId(confusion).label('en')}'}',
       ),
       trailing: Text(s == null ? '' : 'Box ${s.box} of 4'),
     );

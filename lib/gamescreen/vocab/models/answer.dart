@@ -19,9 +19,12 @@ class Answer {
   final int latencyMs;
   final DateTime timestamp;
 
-  /// Language the word was asked in. Knowing "cat" is not knowing "gato",
-  /// so progress is kept per language.
+  /// Language the word was asked in. Always English now; older rows may be
+  /// Spanish, from when the whole app could be switched, and are ignored.
   final String language;
+
+  /// True if the child looked at the Spanish before answering.
+  final bool helped;
 
   const Answer({
     this.id,
@@ -33,6 +36,7 @@ class Answer {
     required this.latencyMs,
     required this.timestamp,
     this.language = defaultLanguage,
+    this.helped = false,
   });
 
   Map<String, Object?> toRow() => {
@@ -44,6 +48,7 @@ class Answer {
     'latency_ms': latencyMs,
     'timestamp': timestamp.millisecondsSinceEpoch,
     'language': language,
+    'helped': helped ? 1 : 0,
   };
 
   factory Answer.fromRow(Map<String, Object?> row) => Answer(
@@ -56,5 +61,6 @@ class Answer {
     latencyMs: row['latency_ms'] as int,
     timestamp: DateTime.fromMillisecondsSinceEpoch(row['timestamp'] as int),
     language: row['language'] as String? ?? defaultLanguage,
+    helped: row['helped'] == 1,
   );
 }

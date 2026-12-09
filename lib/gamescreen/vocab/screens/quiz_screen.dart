@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../config.dart';
@@ -10,6 +12,7 @@ import '../models/activity.dart';
 import '../models/word.dart';
 import '../theme.dart';
 import '../widgets/score.dart';
+import '../widgets/spanish_help.dart';
 import '../widgets/why_note.dart';
 import '../widgets/word_picture.dart';
 import 'round_done_screen.dart';
@@ -32,8 +35,8 @@ class QuizScreen extends StatefulWidget {
   State<QuizScreen> createState() => _QuizScreenState();
 }
 
-class _QuizScreenState extends State<QuizScreen> {
-  String get _lang => widget.session.language;
+class _QuizScreenState extends State<QuizScreen> with SpanishHelp {
+  static const _lang = defaultLanguage;
 
   late Word _word;
   late List<Word> _options;
@@ -56,6 +59,32 @@ class _QuizScreenState extends State<QuizScreen> {
 
   /// Points from the last answer, shown as a pop-up until the next question.
   AnswerPoints? _gain;
+
+  /// Whether the child looked at the Spanish for this question.
+  bool _helped = false;
+
+  /// "Español": show and say the word in Spanish. The answer then counts as
+  /// helped, so the word comes back for more practice.
+  void _spanish() {
+    if (_tapped == null) _helped = true;
+    peekSpanish();
+    widget.speaker.say(_word, helpLanguage);
+    // Asked after a miss: stay on this question a little longer, so the
+    // Spanish can be read and heard while the right picture is marked.
+    if (_tapped != null && _tapped!.id != _word.id) {
+      _stay?.cancel();
+      _stay = Timer(quizHelpStay, () {});
+    }
+  }
+
+  /// Running while a missed question stays up for the Spanish help.
+  Timer? _stay;
+
+  @override
+  void dispose() {
+    _stay?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -80,6 +109,8 @@ class _QuizScreenState extends State<QuizScreen> {
     }
     _tapped = null;
     _gain = null;
+    _helped = false;
+    hideSpanish();
     _timer
       ..reset()
       ..start();
@@ -97,6 +128,7 @@ class _QuizScreenState extends State<QuizScreen> {
       streak: _streak,
       latency: _timer.elapsed,
       hard: _hard,
+      helped: _helped,
     );
     setState(() {
       _tapped = chosen;
@@ -109,9 +141,17 @@ class _QuizScreenState extends State<QuizScreen> {
       word: _word,
       chosen: chosen,
       latency: _timer.elapsed,
+      helped: _helped,
     );
-    // A miss stays on screen longer so the child sees the right picture.
-    await Future.delayed(Duration(milliseconds: right ? 800 : 2000));
+    // A miss stays on screen longer so the child sees the right picture,
+    // hears the word again and can ask for it in Spanish.
+    if (!right) widget.speaker.say(_word, _lang);
+    await Future.delayed(
+      right ? const Duration(milliseconds: 800) : quizMissTime,
+    );
+    while (mounted && (_stay?.isActive ?? false)) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
     _done++;
     if (!mounted) return;
     if (_done == roundLength) {
@@ -129,7 +169,6 @@ class _QuizScreenState extends State<QuizScreen> {
         context,
         MaterialPageRoute(
           builder: (_) => RoundDoneScreen(
-            texts: widget.session.texts,
             stars: starsFor(_correct),
             outcome: outcome,
             bestStreak: _bestStreak,
@@ -172,7 +211,10 @@ class _QuizScreenState extends State<QuizScreen> {
           color: color,
           backgroundColor: color.withValues(alpha: 0.2),
         ),
-        actions: [ScorePill(_points)],
+        actions: [
+          SpanishButton(active: showSpanish, onTap: _spanish),
+          ScorePill(_points),
+        ],
       ),
       body: Column(
         children: [
@@ -181,23 +223,20 @@ class _QuizScreenState extends State<QuizScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
+                WithSpanish(
                   _word.label(_lang),
+                  spanish: showSpanish ? _word.label(helpLanguage) : null,
                   style: wordStyle(size: 64, color: color),
                 ),
                 const SizedBox(width: 8),
                 IconButton(
                   icon: Icon(Icons.volume_up_rounded, size: 48, color: color),
-                  tooltip: widget.session.texts.sayIt,
+                  tooltip: enTexts.sayIt,
                   onPressed: () => widget.speaker.say(_word, _lang),
                 ),
                 if (_gain != null) ...[
                   const SizedBox(width: 16),
-                  _GainPopup(
-                    _gain!,
-                    streak: _streak,
-                    texts: widget.session.texts,
-                  ),
+                  _GainPopup(_gain!, streak: _streak, texts: enTexts),
                 ],
               ],
             ),
