@@ -14,6 +14,8 @@ import '../widgets/game_card.dart';
 import '../widgets/card_grid.dart';
 import '../gamescreen/mathoperations/main.dart' show Operators;
 import '../gamescreen/mathcountingandsequence/main.dart' show MyApp;
+import '../gamescreen/vocab/vocab_game.dart' show VocabGame;
+import '../services/firestore_score.dart';
 
 class KidsPage extends StatefulWidget {
   const KidsPage({Key? key}) : super(key: key);
@@ -70,6 +72,23 @@ class _KidsPageState extends State<KidsPage>
             'onTap': () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => MyApp()),
+                ),
+          },
+          {
+            'title': 'Vocabulary',
+            'subtitle': 'Learn new words!',
+            'image': 'assets/Vocab/images/book.png',
+            'onTap': () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => VocabGame(
+                      playerId: pin,
+                      onExit: () => Navigator.pop(context),
+                      // Optional: save high scores to Firestore (check with the team first)
+                      // onNewBest: (best) => FirestoreService()
+                      //     .updateGameScore(pin, 'Vocab_${best.game}', best.score),
+                    ),
+                  ),
                 ),
           },
         ];
