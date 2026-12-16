@@ -14,6 +14,9 @@ class WordStats {
   int graded = 0;
   int missed = 0;
 
+  /// Graded answers given after looking at the Spanish.
+  int helped = 0;
+
   /// Correct graded answers in a row. A wrong answer resets it to 0.
   int streak = 0;
   DateTime? lastSeen;
@@ -36,8 +39,11 @@ Map<String, WordStats> buildStats(Iterable<Answer> answers) {
     s.lastSeen = a.timestamp;
     if (!Activity.fromKey(a.activityType).graded) continue;
     s.graded++;
+    if (a.helped) s.helped++;
     if (a.correct) {
-      s.streak++;
+      // Right with Spanish help shows the child knows what it is, not yet
+      // the English word: it stays in its box and comes back just as soon.
+      if (!a.helped) s.streak++;
     } else {
       s.missed++;
       s.streak = 0;

@@ -12,6 +12,7 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 ///   v3  rounds (points per finished round)
 ///   v4  answers.language, player_settings (unused for now: the app always
 ///       opens in English)
+///   v5  answers.helped (the child looked at the Spanish first)
 Future<Database> openAppDatabase({
   DatabaseFactory? factory,
   String? path,
@@ -21,7 +22,7 @@ Future<Database> openAppDatabase({
   return f.openDatabase(
     dbPath,
     options: OpenDatabaseOptions(
-      version: 4,
+      version: 5,
       onCreate: (db, _) async {
         await _createAnswers(db);
         await _createLearners(db);
@@ -36,6 +37,11 @@ Future<Database> openAppDatabase({
             "ALTER TABLE answers ADD COLUMN language TEXT NOT NULL DEFAULT 'en'",
           );
           await _createPlayerSettings(db);
+        }
+        if (from < 5) {
+          await db.execute(
+            'ALTER TABLE answers ADD COLUMN helped INTEGER NOT NULL DEFAULT 0',
+          );
         }
       },
     ),
@@ -53,7 +59,8 @@ Future<void> _createAnswers(Database db) async {
       correct       INTEGER NOT NULL,
       latency_ms    INTEGER NOT NULL,
       timestamp     INTEGER NOT NULL,
-      language      TEXT    NOT NULL DEFAULT 'en'
+      language      TEXT    NOT NULL DEFAULT 'en',
+      helped        INTEGER NOT NULL DEFAULT 0
     )
   ''');
   await db.execute(

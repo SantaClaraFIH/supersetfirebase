@@ -45,13 +45,16 @@ class AnswerPoints {
 }
 
 /// [streak] is the number of right answers in a row including this one.
+/// With Spanish help ([helped]) a right answer earns the base points only.
 AnswerPoints scoreAnswer({
   required bool correct,
   required int streak,
   required Duration latency,
   required bool hard,
+  bool helped = false,
 }) {
   if (!correct) return const AnswerPoints();
+  if (helped) return const AnswerPoints(base: pointsCorrect);
   return AnswerPoints(
     base: pointsCorrect,
     hard: hard ? pointsHard : 0,

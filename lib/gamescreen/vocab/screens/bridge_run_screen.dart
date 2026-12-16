@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -6,12 +7,14 @@ import 'package:flutter/services.dart';
 import '../config.dart';
 import '../data/session.dart';
 import '../data/speaker.dart';
+import '../l10n.dart';
 import '../logic/scoring.dart';
 import '../models/activity.dart';
 import '../models/word.dart';
 import '../theme.dart';
 import '../widgets/bridge_scene.dart';
 import '../widgets/score.dart';
+import '../widgets/spanish_help.dart';
 import '../widgets/word_picture.dart';
 import 'round_done_screen.dart';
 
@@ -40,7 +43,7 @@ class BridgeRunScreen extends StatefulWidget {
 }
 
 class _BridgeRunScreenState extends State<BridgeRunScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, SpanishHelp {
   /// Shakes the whole screen on a wrong step (harder on the final fall).
   late final AnimationController _shake = AnimationController(
     vsync: this,
@@ -48,7 +51,7 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
   );
   double _shakeStrength = 14;
 
-  String get _lang => widget.session.language;
+  static const _lang = defaultLanguage;
 
   late Word _word;
   late List<Word> _options;
@@ -69,6 +72,29 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
   int _points = 0, _streak = 0, _bestStreak = 0, _correct = 0, _questions = 0;
   AnswerPoints? _gain;
 
+  /// Whether the child looked at the Spanish for this question.
+  bool _helped = false;
+
+  /// "Español": the planks show their Spanish under the English, and
+  /// their speakers say it in Spanish. Nothing is said by itself and the
+  /// picture gets no Spanish, so the answer is not given away. The answer
+  /// then counts as helped, so the word comes back for more practice.
+  void _spanish() {
+    if (_over) return;
+    if (!_locked) _helped = true;
+    peekSpanish();
+    // Asked after a wrong step: stay on this question a little longer, so
+    // the right word can be read and heard in Spanish before it goes.
+    final missed = _stepped != null && _stepped!.id != _word.id;
+    if (missed && _lives > 0) {
+      _stay?.cancel();
+      _stay = Timer(bridgeHelpStay, () {});
+    }
+  }
+
+  /// Running while a missed question stays up for the Spanish help.
+  Timer? _stay;
+
   @override
   void initState() {
     super.initState();
@@ -77,6 +103,7 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
 
   @override
   void dispose() {
+    _stay?.cancel();
     _shake.dispose();
     super.dispose();
   }
@@ -103,6 +130,8 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
       _stepped = null;
       _gain = null;
       _locked = false;
+      _helped = false;
+      hideSpanish();
       _mood = RunnerMood.running;
     });
     _timer
@@ -111,7 +140,16 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
   }
 
   /// Hear a plank's word without stepping on it.
-  void _hear(Word w) => widget.speaker.say(w, _lang);
+  /// While the Spanish help is showing, it is said in Spanish (and the
+  /// help stays up a little longer).
+  void _hear(Word w) {
+    if (showSpanish) peekSpanish();
+    if (showSpanish && (_stay?.isActive ?? false)) {
+      _stay!.cancel();
+      _stay = Timer(bridgeHelpStay, () {});
+    }
+    widget.speaker.say(w, showSpanish ? helpLanguage : _lang);
+  }
 
   Future<void> _stepOn(Word chosen) async {
     if (_locked || _over) return;
@@ -126,6 +164,7 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
       streak: _streak,
       latency: _timer.elapsed,
       hard: _hard,
+      helped: _helped,
     );
     setState(() {
       _stepped = chosen;
@@ -151,8 +190,14 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
       word: _word,
       chosen: chosen,
       latency: _timer.elapsed,
+      helped: _helped,
     );
-    await Future.delayed(Duration(milliseconds: right ? 700 : 1600));
+    await Future.delayed(
+      right ? const Duration(milliseconds: 1500) : bridgeMissTime,
+    );
+    while (mounted && (_stay?.isActive ?? false)) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
     if (!mounted) return;
     if (_step >= bridgeLength) return _finish(won: true);
     if (_lives <= 0) return _finish(won: false);
@@ -181,13 +226,10 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
       context,
       MaterialPageRoute(
         builder: (_) => RoundDoneScreen(
-          texts: widget.session.texts,
           stars: bridgeStars(_step, lives: _lives),
           outcome: outcome,
           bestStreak: _bestStreak,
-          title: won
-              ? widget.session.texts.madeIt
-              : widget.session.texts.fellIn,
+          title: (t) => won ? t.madeIt : t.fellIn,
           playAgain: () => BridgeRunScreen(
             category: widget.category,
             session: widget.session,
@@ -220,7 +262,7 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
 
   Widget _page(BuildContext context) {
     final color = categoryColor(widget.category);
-    final t = widget.session.texts;
+    const t = enTexts;
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -246,7 +288,10 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
             ),
           ],
         ),
-        actions: [ScorePill(_points)],
+        actions: [
+          SpanishButton(active: showSpanish, onTap: _spanish),
+          ScorePill(_points),
+        ],
       ),
       body: Column(
         children: [
@@ -297,6 +342,7 @@ class _BridgeRunScreenState extends State<BridgeRunScreen>
                               ? _PlankState.cracked
                               : _PlankState.idle,
                           onHear: () => _hear(w),
+                          spanish: showSpanish,
                           onStep: () => _stepOn(w),
                           hearLabel: t.sayIt,
                           lang: _lang,
@@ -347,6 +393,9 @@ class _Plank extends StatelessWidget {
   final String hearLabel;
   final String lang;
 
+  /// Whether to show the Spanish under the word.
+  final bool spanish;
+
   const _Plank({
     super.key,
     required this.word,
@@ -356,6 +405,7 @@ class _Plank extends StatelessWidget {
     required this.onStep,
     required this.hearLabel,
     required this.lang,
+    required this.spanish,
   });
 
   @override
@@ -407,19 +457,18 @@ class _Plank extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Center(
-                child: state == _PlankState.cracked
-                    ? const Icon(
-                        Icons.bolt_rounded,
-                        color: Colors.white,
-                        size: 44,
-                      )
-                    : FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          word.label(lang),
-                          style: wordStyle(size: 28, color: Colors.white),
-                        ),
-                      ),
+                // The word stays on a cracked plank, so the child can
+                // still read it (and ask for it in Spanish).
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: WithSpanish(
+                    word.label(lang),
+                    spanish: spanish ? word.label(helpLanguage) : null,
+                    style: wordStyle(size: 28, color: Colors.white),
+                    scale: 0.75,
+                    spanishColor: const Color(0xFFFFF3C4),
+                  ),
+                ),
               ),
             ),
           ],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -5,10 +6,12 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../data/session.dart';
 import '../data/speaker.dart';
+import '../l10n.dart';
 import '../logic/scoring.dart';
 import '../models/activity.dart';
 import '../models/word.dart';
 import '../theme.dart';
+import '../widgets/spanish_help.dart';
 import '../widgets/word_picture.dart';
 import 'round_done_screen.dart';
 
@@ -42,8 +45,9 @@ class _Card {
   String get id => '${picture ? 'pic' : 'word'}-${word.id}';
 }
 
-class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
-  String get _lang => widget.session.language;
+class _MemoryMatchScreenState extends State<MemoryMatchScreen>
+    with SpanishHelp {
+  static const _lang = defaultLanguage;
 
   late final List<Word> _words = widget.session.memoryWords(widget.category);
   late final List<_Card> _cards = [
@@ -61,12 +65,39 @@ class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
   bool _busy = false, _over = false;
   int _misses = 0;
 
+  /// The word card turned up this turn, while it is still face up (null
+  /// once a wrong pair has turned back over), for the Spanish help.
+  Word? _last;
+
+  /// Running while a wrong pair stays open so the Spanish can be heard.
+  Timer? _holdOpen;
+
+  @override
+  void dispose() {
+    _holdOpen?.cancel();
+    super.dispose();
+  }
+
+  /// "Español": show Spanish on the word cards that are face up, and say
+  /// the one turned this turn. Pictures get no Spanish.
+  void _spanish() {
+    peekSpanish();
+    if (_last == null) return;
+    widget.speaker.say(_last!, helpLanguage);
+    _holdOpen?.cancel();
+    _holdOpen = Timer(memoryHelpHold, () {});
+  }
+
   Future<void> _flip(int i) async {
     final card = _cards[i];
     if (_busy || _over || _open.contains(i) || _found.contains(card.word.id)) {
       return;
     }
+    // Spanish help is for word cards only: saying or showing a picture's
+    // word would give the match away.
+    if (_open.isEmpty) _last = null;
     setState(() => _open.add(i));
+    if (!card.picture) _last = card.word;
     // Children who can't read yet hear the word card.
     if (!card.picture) widget.speaker.say(card.word, _lang);
     if (_open.length < 2) return;
@@ -91,7 +122,12 @@ class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
       _misses++;
       _busy = true;
       await Future.delayed(const Duration(milliseconds: 1100));
+      // Asked for Spanish meanwhile: keep the cards up while it is said.
+      while (mounted && (_holdOpen?.isActive ?? false)) {
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
       if (!mounted) return;
+      _last = null;
       setState(_open.clear);
       _busy = false;
     }
@@ -113,7 +149,6 @@ class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => RoundDoneScreen(
-          texts: widget.session.texts,
           stars: memoryStars(_misses, pairs: _words.length),
           outcome: outcome,
           playAgain: () => MemoryMatchScreen(
@@ -138,6 +173,7 @@ class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
           color: color,
           backgroundColor: color.withValues(alpha: 0.2),
         ),
+        actions: [SpanishButton(active: showSpanish, onTap: _spanish)],
       ),
       body: LayoutBuilder(
         builder: (_, box) {
@@ -163,6 +199,7 @@ class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
                       key: ValueKey(_cards[i].id),
                       card: _cards[i],
                       lang: _lang,
+                      spanish: showSpanish,
                       color: color,
                       faceUp:
                           _open.contains(i) ||
@@ -183,6 +220,9 @@ class _MemoryMatchScreenState extends State<MemoryMatchScreen> {
 class _MemoryCard extends StatelessWidget {
   final _Card card;
   final String lang;
+
+  /// Whether to show the Spanish under the word.
+  final bool spanish;
   final Color color;
   final bool faceUp;
   final bool found;
@@ -192,6 +232,7 @@ class _MemoryCard extends StatelessWidget {
     super.key,
     required this.card,
     required this.lang,
+    required this.spanish,
     required this.color,
     required this.faceUp,
     required this.found,
@@ -255,9 +296,9 @@ class _MemoryCard extends StatelessWidget {
             )
           : FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
+              child: WithSpanish(
                 card.word.label(lang),
-                textAlign: TextAlign.center,
+                spanish: spanish ? card.word.label(helpLanguage) : null,
                 style: wordStyle(size: 48, color: color),
               ),
             ),
